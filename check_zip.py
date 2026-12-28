@@ -61,8 +61,12 @@ def main():
         targets |= {(li.text or "").strip().lower() for li in tree.iterfind("loadAfter/li")}
         if not own:
             problems.append(f"packageId がない: {n}")
+        elif not re.fullmatch(r"(?=.{1,60}$)(?!\.)(?=.*\.)(?!.*\.\.)[a-z0-9.]+[a-z0-9]", own):
+            problems.append(f"packageId の形が正しくない (英数字とピリオドだけ, ピリオドを1つ以上, 60字以内): {n}")
         elif own in targets:
             problems.append(f"翻訳先と同じ packageId を使っている: {n}")
+        if o.version not in [(li.text or "").strip() for li in tree.iterfind("supportedVersions/li")]:
+            problems.append(f"supportedVersions に {o.version} がない: {n}")
         if not targets:
             problems.append(f"modDependencies と loadAfter に翻訳先がない: {n}")
         folders = load_folders(files, root, o.version)
@@ -97,12 +101,20 @@ def main():
         for r in rows:
             if not r["new"].strip():     # 訳さないと記録した行
                 continue
-            want[r["key"]][norm_newline(r["new"])] += 1
+            want[re.sub(r"^Strings/", "Strings|", r["key"])][norm_newline(r["new"])] += 1
         for (key, _), es in entries.items():
             for e in es:
                 if not e["text"].strip():
                     continue
                 have[key][norm_newline(e["text"])] += 1
+        # 一覧全体を1行にまとめた行 (キーの末尾に番号がない) は, 番号順につないだ訳文と比べる
+        for key in [k for k in want if k not in have]:
+            items = sorted((k for k in have if re.fullmatch(re.escape(key) + r"\.\d+", k)), key=lambda k: int(k.rsplit(".", 1)[1]))
+            if items and all(len(have[k]) == 1 for k in items):
+                text = "\n".join(next(iter(have[k])) for k in items)
+                for k in items:
+                    del have[k]
+                have[key][text] += 1
         print(f"{table}: {len(rows)}行")
         for key in sorted(set(want) | set(have)):
             if key not in have:
